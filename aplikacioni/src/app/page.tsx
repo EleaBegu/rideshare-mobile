@@ -1,14 +1,16 @@
 import Link from "next/link";
-import { KartaUdhetimi } from "@/components/KartaUdhetimi";
+import { ListaUdhetimesh } from "@/components/ListaUdhetimesh";
 import { Vendndodhja } from "@/components/Vendndodhja"; // Importimi i komponentit të ri
 import { lexoUdhetimet, type Udhetim } from "@/lib/udhetimet";
+import { lexoPreferimet } from "@/lib/preferimet";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   let udhetimet: Udhetim[];
+  let preferimet: { total: number; udhetimet: string[] };
   try {
-    udhetimet = await lexoUdhetimet();
+    [udhetimet, preferimet] = await Promise.all([lexoUdhetimet(), lexoPreferimet()]);
   } catch {
     return (
       <main>
@@ -29,15 +31,11 @@ export default async function Home() {
       {/* SEKSIONI I VENDNDODHJES (JAVA 8) */}
       <Vendndodhja />
 
-      {udhetimet.length === 0 ? (
-        <p>Nuk ka udhëtime për momentin.</p>
-      ) : (
-        <div className="trip-list">
-          {udhetimet.map((udhetim) => (
-            <KartaUdhetimi key={udhetim.id} udhetim={udhetim} />
-          ))}
-        </div>
-      )}
+      <ListaUdhetimesh
+        udhetimet={udhetimet}
+        preferimetFillestare={preferimet.udhetimet}
+        numeriFillestar={preferimet.total}
+      />
     </main>
   );
 }

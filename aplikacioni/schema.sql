@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS udhetimet (
 ALTER TABLE udhetimet
   ADD COLUMN IF NOT EXISTS shofer_id TEXT REFERENCES profilet(github_id);
 
+CREATE TABLE IF NOT EXISTS preferimet (
+  user_id TEXT NOT NULL REFERENCES profilet(github_id),
+  udhetimi_id TEXT NOT NULL REFERENCES udhetimet(id),
+  CONSTRAINT preferimet_user_udhetim_unique UNIQUE (user_id, udhetimi_id)
+);
+
 INSERT INTO udhetimet (id, nisja, destinacioni, ora, vendtakimi, vende)
 VALUES
   ('1', 'Prishtinë', 'AAB', '08:00', 'Stacioni i autobusëve', 2),

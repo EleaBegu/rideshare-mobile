@@ -8,12 +8,13 @@ export type Udhetim = {
   ora: string;
   vendtakimi: string;
   vende: number;
+  shoferId?: string;
 };
 
 export async function lexoUdhetimet(): Promise<Udhetim[]> {
   const sql = getSql();
   const rows = await sql`
-    SELECT id, nisja, destinacioni, ora, vendtakimi, vende
+    SELECT id, nisja, destinacioni, ora, vendtakimi, vende, shofer_id AS "shoferId"
    FROM udhetimet ORDER BY id
   `;
   return rows as Udhetim[];
@@ -22,7 +23,7 @@ export async function lexoUdhetimet(): Promise<Udhetim[]> {
 export async function gjejUdhetimin(id: string): Promise<Udhetim | undefined> {
   const sql = getSql();
   const rows = await sql`
-    SELECT id, nisja, destinacioni, ora, vendtakimi, vende
+    SELECT id, nisja, destinacioni, ora, vendtakimi, vende, shofer_id AS "shoferId"
     FROM udhetimet WHERE id = ${id}
   `;
   return rows[0] as Udhetim | undefined;

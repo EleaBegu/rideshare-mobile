@@ -1,0 +1,152 @@
+import { profiliIm } from "@/lib/lejet";
+import { gjejUdhetimin } from "@/lib/udhetimet";
+import { getSql } from "@/lib/db";
+import { lexoKerkesen, lexoKerkesat } from "@/lib/kerkesa";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  try {
+    const [profile, udhetim] = await Promise.all([profiliIm(), gjejUdhetimin(id)]);
+    if (!profile || !udhetim) return Response.json({ error: "Nuk u gjet." }, { status: 404 });
+    if (profile.roli === "shofer" && udhetim.shoferId !== profile.id) {
+      return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
+    }
+    const [kerkesa, kerkesaLista] = await Promise.all([
+      lexoKerkesen(id, profile.id),
+      lexoKerkesat(id),
+    ]);
+    return Response.json({
+      profile,
+      udhetim,
+      kerkesa,
+      kerkesaLista,
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return Response.json({ error: "Dështoi leximi nga serveri." }, { status: 503 });
+  }
+}
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const sql = getSql();
+  try {
+    const profile = await profiliIm();
+    if (!profile) return Response.json({ error: "hyr" }, { status: 401 });
+    const udhetim = await gjejUdhetimin(id);
+    if (!udhetim) return Response.json({ error: "Nuk u gjet udhëtimi." }, { status: 404 });
+    const body = await request.json() as {
+      veprimi?: "kerkjo" | "prano" | "anulo";
+      udhetariId?: string;
+    };
+
+    if (body.veprimi === "kerkjo") {
+      if (profile.roli !== "udhetar") return Response.json({ error: "Vetëm udhëtari mund të kërkojë vend." }, { status: 403 });
+      if (udhetim.vende <= 0) return Response.json({ error: "Nuk ka vende të lira." }, { status: 409 });
+      const rows = await sql`
+        INSERT INTO kerkesa_udhetimi (udhetimi_id, udhetari_id, status)
+        SELECT ${id}, ${profile.id}, 'pending'
+        WHERE EXISTS (SELECT 1 FROM udhetimet WHERE id = ${id} AND vende > 0)
+        ON CONFLICT (udhetimi_id, udhetari_id)
+        DO UPDATE SET status = 'pending', perditesuar_ne = NOW()
+        WHERE kerkesa_udhetimi.status = 'cancelled'
+        RETURNING udhetimi_id
+      `;
+      if (rows.length === 0) {
+        const current = await lexoKerkesen(id, profile.id);
+        if (current?.status === "pending" || current?.status === "accepted") {
+          return Response.json({ ok: true });
+        }
+        return Response.json({ error: "Nuk ka vende të lira." }, { status: 409 });
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (body.veprimi === "prano") {
+      if (profile.roli !== "shofer") return Response.json({ error: "Vetëm shoferi mund të pranojë." }, { status: 403 });
+      if (!body.udhetariId) return Response.json({ error: "Zgjidh kërkesën që do të pranosh." }, { status: 400 });
+      const owner = await sql`
+        SELECT shofer_id FROM udhetimet WHERE id = ${id}
+      `;
+      if (!owner[0] || owner[0].shofer_id !== profile.id) {
+        return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
+      }
+      const rows = await sql`
+        WITH pending_request AS (
+          SELECT udhetimi_id, udhetari_id
+          FROM kerkesa_udhetimi
+          WHERE udhetimi_id = ${id}
+            AND udhetari_id = ${body.udhetariId}
+            AND status = 'pending'
+        ),
+        trip_update AS (
+          UPDATE udhetimet
+          SET vende = vende - 1
+          WHERE id = ${id}
+            AND vende > 0
+            AND EXISTS (SELECT 1 FROM pending_request)
+          RETURNING id
+        ),
+        accepted_request AS (
+          UPDATE kerkesa_udhetimi k
+          SET status = 'accepted', perditesuar_ne = NOW()
+          FROM pending_request p
+          WHERE k.udhetimi_id = p.udhetimi_id
+            AND k.udhetari_id = p.udhetari_id
+            AND k.status = 'pending'
+            AND EXISTS (SELECT 1 FROM trip_update)
+          RETURNING k.udhetimi_id
+        )
+        SELECT udhetimi_id FROM accepted_request
+      `;
+      if (rows.length === 0) return Response.json({ error: "Nuk kishte kërkesë ose nuk ka vende." }, { status: 409 });
+      return Response.json({ ok: true });
+    }
+
+    if (body.veprimi === "anulo") {
+      const targetUserId = profile.roli === "udhetar" ? profile.id : body.udhetariId;
+      if (!targetUserId) return Response.json({ error: "Zgjidh kërkesën që do të anulosh." }, { status: 400 });
+      const current = await lexoKerkesen(id, targetUserId);
+      if (!current) {
+        return Response.json({ error: "Nuk ka kërkesë për të anuluar." }, { status: 404 });
+      }
+      if (profile.roli !== "udhetar" && profile.roli !== "shofer") {
+        return Response.json({ error: "Nuk ke leje." }, { status: 403 });
+      }
+      if (profile.roli === "udhetar" && current.udhetariId !== profile.id) {
+        return Response.json({ error: "Mund të anulosh vetëm kërkesën tënde." }, { status: 403 });
+      }
+      if (profile.roli === "shofer") {
+        const owner = await sql`SELECT shofer_id FROM udhetimet WHERE id = ${id}`;
+        if (!owner[0] || owner[0].shofer_id !== profile.id) {
+          return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
+        }
+      }
+      const updated = await sql`
+        UPDATE kerkesa_udhetimi
+        SET status = 'cancelled', perditesuar_ne = NOW()
+        WHERE udhetimi_id = ${id}
+          AND udhetari_id = ${targetUserId}
+          AND status IN ('pending', 'accepted')
+        RETURNING status
+      `;
+      if (updated.length === 0) return Response.json({ error: "Kërkesa nuk mund të anulohet." }, { status: 409 });
+      if (current.status === "accepted") {
+        await sql`UPDATE udhetimet SET vende = vende + 1 WHERE id = ${id}`;
+      }
+      return Response.json({ ok: true });
+    }
+
+    return Response.json({ error: "Veprim i panjohur." }, { status: 400 });
+  } catch (error) {
+    console.error("Operacioni i kërkesës dështoi.", error);
+    return Response.json({ error: "Dështoi ruajtja." }, { status: 503 });
+  }
+}

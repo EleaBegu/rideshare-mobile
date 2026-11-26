@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Njoftimet from "@/components/Njoftimet";
 
 type Profile = { id: string; emri: string; roli: "udhetar" | "shofer" };
 type Trip = { id: string; nisja: string; destinacioni: string; ora: string; vendtakimi: string; vende: number };
 type Request = { udhetimiId: string; udhetariId: string; udhetariEmri: string; status: "pending" | "accepted" | "cancelled" };
-
 export default function GjendjaUdhetimi({ id }: { id: string }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [trip, setTrip] = useState<Trip | null>(null);
@@ -24,8 +25,19 @@ export default function GjendjaUdhetimi({ id }: { id: string }) {
       const response = await fetch(`/api/kerkesa/${id}`, { cache: "no-store" });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        setError(body?.error === "Nuk u gjet." ? "Hyr në llogari para se të përdorësh këtë pamje." : "Po rilidhemi.");
-        setOffline(true);
+        if (response.status === 401) {
+          setError("Kyçu me GitHub për të përdorur kërkesat.");
+          setOffline(false);
+        } else {
+          setError(
+            response.status >= 500
+              ? "Po rilidhemi."
+              : body?.error === "Nuk u gjet."
+                ? "Nuk u gjet udhëtimi."
+                : body?.error ?? "Kërkesa nuk u plotësua.",
+          );
+          setOffline(response.status >= 500);
+        }
         return;
       }
       const data = await response.json();
@@ -89,7 +101,14 @@ export default function GjendjaUdhetimi({ id }: { id: string }) {
   }
 
   if (!profile || !trip) {
-    return <main><p role="alert">{error || "Po lexon gjendjen nga serveri…"}</p></main>;
+    return (
+      <main>
+        <p role="alert">{error || "Po lexon gjendjen nga serveri…"}</p>
+        {error === "Kyçu me GitHub për të përdorur kërkesat." && (
+          <Link href="/panel">Hyr në llogari</Link>
+        )}
+      </main>
+    );
   }
 
   const statusLabel = request?.status === "accepted"
@@ -100,6 +119,7 @@ export default function GjendjaUdhetimi({ id }: { id: string }) {
 
   return (
     <main>
+      <Njoftimet />
       <p>{profile.emri} · {profile.roli === "shofer" ? "Shofer" : "Udhëtar"}</p>
       <h1>Udhëtimi {trip.id}</h1>
       <h2>{trip.nisja} → {trip.destinacioni}</h2>
@@ -127,7 +147,7 @@ export default function GjendjaUdhetimi({ id }: { id: string }) {
         </section>
       ) : (
         <section>
-          <h2>Kërkesat e arta</h2>
+          <h2>Kërkesat e udhëtarëve</h2>
           {requests.length === 0 ? <p>Ende pa kërkesë</p> : (
             requests.map((item) => (
               <div key={item.udhetariId}>

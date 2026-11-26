@@ -12,7 +12,8 @@ export async function GET(
   const { id } = await params;
   try {
     const [profile, udhetim] = await Promise.all([profiliIm(), gjejUdhetimin(id)]);
-    if (!profile || !udhetim) return Response.json({ error: "Nuk u gjet." }, { status: 404 });
+    if (!profile) return Response.json({ error: "Duhet të kyçesh." }, { status: 401 });
+    if (!udhetim) return Response.json({ error: "Nuk u gjet." }, { status: 404 });
     if (profile.roli === "shofer" && udhetim.shoferId !== profile.id) {
       return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
     }
@@ -78,34 +79,47 @@ export async function POST(
       if (!owner[0] || owner[0].shofer_id !== profile.id) {
         return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
       }
-      const rows = await sql`
-        WITH pending_request AS (
-          SELECT udhetimi_id, udhetari_id
-          FROM kerkesa_udhetimi
-          WHERE udhetimi_id = ${id}
-            AND udhetari_id = ${body.udhetariId}
-            AND status = 'pending'
-        ),
-        trip_update AS (
-          UPDATE udhetimet
-          SET vende = vende - 1
-          WHERE id = ${id}
-            AND vende > 0
-            AND EXISTS (SELECT 1 FROM pending_request)
-          RETURNING id
-        ),
-        accepted_request AS (
-          UPDATE kerkesa_udhetimi k
-          SET status = 'accepted', perditesuar_ne = NOW()
-          FROM pending_request p
-          WHERE k.udhetimi_id = p.udhetimi_id
-            AND k.udhetari_id = p.udhetari_id
-            AND k.status = 'pending'
-            AND EXISTS (SELECT 1 FROM trip_update)
-          RETURNING k.udhetimi_id
-        )
-        SELECT udhetimi_id FROM accepted_request
-      `;
+      const [rows] = await sql.transaction([
+        sql`
+          WITH pending_request AS MATERIALIZED (
+            SELECT udhetimi_id, udhetari_id
+            FROM kerkesa_udhetimi
+            WHERE udhetimi_id = ${id}
+              AND udhetari_id = ${body.udhetariId}
+              AND status = 'pending'
+            FOR UPDATE
+          ),
+          trip_update AS (
+            UPDATE udhetimet
+            SET vende = vende - 1
+            WHERE id = ${id}
+              AND vende > 0
+              AND EXISTS (SELECT 1 FROM pending_request)
+            RETURNING id
+          ),
+          accepted_request AS (
+            UPDATE kerkesa_udhetimi k
+            SET status = 'accepted', perditesuar_ne = NOW()
+            FROM pending_request p
+            WHERE k.udhetimi_id = p.udhetimi_id
+              AND k.udhetari_id = p.udhetari_id
+              AND EXISTS (SELECT 1 FROM trip_update)
+            RETURNING k.udhetimi_id
+          )
+          SELECT udhetimi_id FROM accepted_request
+        `,
+        sql`
+          INSERT INTO njoftimet (
+            kerkesa_id, udhetimi_id, udhetari_id, lloji, aktori_emri
+          )
+          SELECT k.id, k.udhetimi_id, k.udhetari_id, 'accepted', ${profile.emri}
+          FROM kerkesa_udhetimi k
+          WHERE k.udhetimi_id = ${id}
+            AND k.udhetari_id = ${body.udhetariId}
+            AND k.status = 'accepted'
+          ON CONFLICT (kerkesa_id, lloji) DO NOTHING
+        `,
+      ]);
       if (rows.length === 0) return Response.json({ error: "Nuk kishte kërkesë ose nuk ka vende." }, { status: 409 });
       return Response.json({ ok: true });
     }

@@ -2,74 +2,72 @@
 
 ## Çfarë ndërtova
 
-Forcova rrugën ekzistuese të pranimit në `src/app/api/kerkesa/[id]/route.ts`.
-Hyrja dhe ID-ja e udhëtimit/kërkesës validohen para ndryshimit; përdoruesi lexohen nga sesioni NextAuth,
-ndërsa pronësia kontrollohet kundër `udhetimet.shofer_id`. Fshia e butonit në ndërfaqe nuk është autoritet:
-serveri refuzon udhëtarët, përdoruesit e tjera dhe kërkesat e pavlefshme.
+Forcova rrugën ekzistuese të pranimit në `aplikacioni/src/app/api/kerkesa/[id]/route.ts`.
+Serveri validon hyrjen dhe ID-të, merr përdoruesin nga sesioni NextAuth dhe kontrollon pronarin
+kundër `udhetimet.shofer_id`. Fshehja e butonit nuk mjafton, sepse kërkesa mund të dërgohet direkt te API-ja.
 
-Pranimi ruan statusin `accepted` dhe ul vendet në të njëjtin transaksion Neon. Rrjeshti i kërkesës zgjidhet
-duke pritur dhe përditëson vetëm nëse është ende `pending` dhe ka vend. Përsëritja njeh kërkesën e pranuar
-dhe kthehet si konflikt pa ulur vendet; 0 vende refuzon kërkesën e re. Anulimi i një pranimi rikthen vendin
-brenda së njëjtës operacion nëse kërkesa ishte `accepted`.
+Pranimi e ndryshon statusin dhe ul vendet përmes një transaksioni Neon. Përditësohet vetëm kërkesa
+`pending` dhe vetëm kur udhëtimi ka vende. Pranimi i përsëritur dhe mungesa e vendeve refuzohen.
+Anulimi i një kërkese të pranuar e rikthen vendin në të njëjtin operacion të databazës.
 
 ## Përgatitja
 
-- Udhëtimi i provës: ID `2`, nisja `Fushë Kosovë`, destinacioni `AAB`, 2 vende.
-- Shoferi testues përdori rolin `shofer` dhe ishte pronari i udhëtimit.
-- Dy sesione të ndara kërkonin numra të ndryshëm GitHub: një udhëtar dhe shoferi pronar.
-- Testet nuk publikojnë cookies, token-e, `.env.local` ose kredenciale reale.
+- Skema e projektit ka udhëtimin fiktiv ID `2`, nisja `Fushë Kosovë`, destinacioni `AAB`; vlera fillestare
+  në skemë është 2 vende. Gjendja aktuale në Neon nuk u lexua gjatë këtij verifikimi.
+- Nuk u përdorën sesione reale të shoferit dhe udhëtarit, prandaj pronësia dhe veprimet me llogari reale
+  mbeten për t'u provuar.
+- Testet lokale nuk dërgojnë cookies, token-e, `.env.local` ose kredenciale reale.
 
 ## Provat që bëra
 
 ### Rasti 1 · Pranimi i vlefshëm
-- Udhëtimi `2`, kërkesa testuese dhe 2 vende para pranimit.
-- Pranimi i së pari `HTTP 200 { ok: true }`, pastaj vendet nga 2 në 1 dhe statusi `accepted`.
-- Përsëritja e së njëjtës kërkese kontrollohet si `accepted` dhe kthehet `HTTP 409`, pa ndryshim të vendeve.
-- Pranimi me vendet në 0 kthehet `HTTP 409 { error: "Nuk ka vende të lira." }`.
-- Kodi i kontrolluar nga ndërfaqja: rrugën e POST-it dhe CTE-të e transaksionit në `[route.ts](./aplikacioni/src/app/api/kerkesa/[id]/route.ts)`.
+- Nuk u ekzekutua pranim i vlefshëm kundër Neon-it, ndaj nuk ka përgjigje reale ose vlera para/pas për
+  të raportuar.
+- Në kod, kërkesa e pranuar më parë kthehet me `HTTP 409`; kontrolli bëhet para transaksionit dhe nuk
+  ul numrin e vendeve. Rasti duhet provuar me një kërkesë testuese në databazë.
+- Kodi refuzon me `HTTP 409` kur udhëtimi lexohet me 0 vende; ky skenar nuk u ekzekutua kundër Neon-it.
 
 ### Rasti 2 · Serveri refuzon veprimin e palejuar
-- Pa sesion: POST i veprimit ktheu `HTTP 401`.
-- ID e pavlefshme e udhëtimit: POST ktheu `HTTP 400`, pa thirrje ndryshimi të Neon.
-- Sesi ndryshe: tentimi i një udëtari për të pranuar kthehet `HTTP 403` para transaksionit.
-- ID e papranueshme e kërkesës kthehet `HTTP 400`; ndryshimi i fushës `role` ose `vende` nga klienti injorohet.
+- Testi lokal pa sesion ktheu `HTTP 401`; testi me ID të pavlefshme udhëtimi ktheu `HTTP 400`.
+  Të dy testet kaluan me `npm test` (2/2). ID e pavlefshme refuzohet para thirrjeve të databazës.
+- Nuk u provua me sesion udhëtari; kodi refuzon rolin jo-shofer me `HTTP 403` para transaksionit.
+- ID e pavlefshme e kërkesës kthehet `HTTP 400`. Kërkesa nuk përdor fusha role/vende nga klienti,
+  por ky tampering nuk u provua me sesion të kyçur.
 
 ### Rasti 3 · Vendi i fundit, vetëm një fitues
-- E provës reale me dy kërkesa dhe 1 vend nuk u ekzekutua ende në këtë mjedis pa dy sesione reale GitHub.
-- Kodin e mbulon me një transaksion Neon ku vetëm rreshti i kërkesës `pending` mund të ndryshojë dhe vetëm
-  UPDATE-i i udhëtimit me `vende > 0` mund ta ulë numrin.
-- Kur dy thirrje nisen me `Promise.all`, vetëm një UPDATE mund ta fitojë rreshtin/numrin e lirë; tjetra
-  merr zero rreshta dhe `HTTP 409`.
-- Rend i kundërt, përgjigjet reale dhe gjendja përfundimtare mbeten prova vizuale për t'u kryer me kolegun.
+- Prova reale me dy kërkesa dhe 1 vend nuk u ekzekutua ende në këtë mjedis pa dy sesione reale GitHub.
+- Kodi përdor një transaksion Neon ku kërkesa duhet të jetë `pending`, dhe UPDATE-i i udhëtimit kërkon
+  `vende > 0`. Ky dizajn synon të lejojë vetëm një kërkesë të fitojë vendin e fundit.
+- Dy thirrjet me `Promise.all`, përgjigjet reale, gjendja përfundimtare në databazë dhe prova me rend të
+  kundërt mbeten për t'u kryer me kolegun.
 
 ## Ku gjendet puna
 
 - Serveri i pranimit: `aplikacioni/src/app/api/kerkesa/[id]/route.ts`
-- Leximi i profili/sesionit: `aplikacioni/src/lib/lejet.ts`
+- Leximi i profilit/sesionit: `aplikacioni/src/lib/lejet.ts`
 - Leximi i kërkesave dhe statusit: `aplikacioni/src/lib/kerkesa.ts`
-- Ndërfaqja me disable gjatë pritjes: `aplikacioni/src/components/GjendjaUdhetimi.tsx`
-- Skema dhe constraint-i `vende >= 0`: `aplikacioni/schema.sql`
+- Ndërfaqja me buton të çaktivizuar gjatë pritjes: `aplikacioni/src/components/GjendjaUdhetimi.tsx`
+- Skema dhe kufizimi `vende >= 0`: `aplikacioni/schema.sql`
 - Testet pa sekrete: `aplikacioni/tests/api.test.mjs`
-- Build dhe kontroll TypeScript: `npm run build` kaloi.
+- `npm run build` kaloi; `npm test` kaloi me 2 teste.
 
 ## Prova me kolegun
 
-Nuk u krye ende prova reale me dy llogari dhe dy sesione të ndara. Kolegu duhet të zgjedhë një udhëtim/ID
-ndryshe, të nisë dy POST-e me `Promise.all`, të marrë dy përgjigjet dhe të verifikojë vetëm një
-`accepted`, 0 vende dhe gjendjen e njëjtë pas rileximit.
+Nuk u krye ende prova reale me dy llogari dhe sesione të ndara. Kolegu duhet të zgjedhë një udhëtim/ID
+tjetër, të nisë dy POST-e me `Promise.all`, të marrë dy përgjigjet dhe të verifikojë vetëm një kërkesë
+`accepted`, 0 vende dhe të njëjtën gjendje pas rileximit.
 
 ## Kufizimi dhe përmirësimi
 
-U provua kontakti lokal pa sesion dhe ID e pavlefshme; ky mjedis nuk përmban dy sesione reale GitHub për
-dy role dhe nuk u vërtetua vizualisht prania e kolegut. Garancia e rendit dhe mbivendosjes mbetet në
-transaksionin Neon. Çdo dështim i SQL/ruajtjes kthehet në 503 dhe nuk trajtohet si sukses.
+U provuan lokalisht kërkesa pa sesion dhe ID e pavlefshme. Nuk u provuan pranimi real në Neon, dy sesionet
+ose gara e shkrimeve. Çdo gabim SQL/ruajtjeje kthehet në `503`, jo në sukses.
 
 ## Ndihma nga AI
 
-Përdora AI për kontrollet e kodit, atomikitetin e anulimit dhe raportimin e strukturës.
-Verifikimi u bë në build-in lokal dhe në përgjigjet e API-së pa sekrete; provat reale me databazë dhe koleg
-duhen ekzekutuar nga përdoruesi.
+Përdora AI për kontrollet e kodit, transaksionin e anulimit dhe strukturimin e raportit.
+Verifikimi u bë me build-in lokal dhe testet API; provat reale me databazë dhe koleg duhen ekzekutuar.
 
 ## Pas dorëzimit të parë
 
-Ky raport është i plotë strukturish dhe pret rezultatet reale të provave me kolegun.
+Raporti përshkruan testet lokale të kryera; rezultatet reale të pranimit, databazës dhe provës me kolegun
+duhet të shtohen pasi të ekzekutohen.

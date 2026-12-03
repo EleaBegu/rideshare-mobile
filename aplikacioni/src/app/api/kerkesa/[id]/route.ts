@@ -10,6 +10,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  if (!/^[123]$/.test(id)) {
+    return Response.json({ error: "ID-ja e udhëtimit është e pavlefshme." }, { status: 400 });
+  }
   try {
     const [profile, udhetim] = await Promise.all([profiliIm(), gjejUdhetimin(id)]);
     if (!profile) return Response.json({ error: "Duhet të kyçesh." }, { status: 401 });
@@ -37,16 +40,27 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  if (!/^[123]$/.test(id)) {
+    return Response.json({ error: "ID-ja e udhëtimit është e pavlefshme." }, { status: 400 });
+  }
   const sql = getSql();
   try {
     const profile = await profiliIm();
     if (!profile) return Response.json({ error: "hyr" }, { status: 401 });
     const udhetim = await gjejUdhetimin(id);
     if (!udhetim) return Response.json({ error: "Nuk u gjet udhëtimi." }, { status: 404 });
-    const body = await request.json() as {
+    let body: {
       veprimi?: "kerkjo" | "prano" | "anulo";
       udhetariId?: string;
-    };
+    } | null;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "Të dhënat e veprimit janë të pavlefshme." }, { status: 400 });
+    }
+    if (!body || typeof body !== "object") {
+      return Response.json({ error: "Të dhënat e veprimit janë të pavlefshme." }, { status: 400 });
+    }
 
     if (body.veprimi === "kerkjo") {
       if (profile.roli !== "udhetar") return Response.json({ error: "Vetëm udhëtari mund të kërkojë vend." }, { status: 403 });
@@ -72,12 +86,27 @@ export async function POST(
 
     if (body.veprimi === "prano") {
       if (profile.roli !== "shofer") return Response.json({ error: "Vetëm shoferi mund të pranojë." }, { status: 403 });
-      if (!body.udhetariId) return Response.json({ error: "Zgjidh kërkesën që do të pranosh." }, { status: 400 });
+      if (!body.udhetariId || !/^\d+$/.test(body.udhetariId)) {
+        return Response.json({ error: "ID-ja e kërkesës është e pavlefshme." }, { status: 400 });
+      }
       const owner = await sql`
         SELECT shofer_id FROM udhetimet WHERE id = ${id}
       `;
       if (!owner[0] || owner[0].shofer_id !== profile.id) {
         return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
+      }
+      const currentRequest = await lexoKerkesen(id, body.udhetariId);
+      if (currentRequest?.status === "accepted") {
+        return Response.json(
+          { error: "Kërkesa është pranuar më parë.", idempotent: true },
+          { status: 409 },
+        );
+      }
+      if (udhetim.vende <= 0) {
+        return Response.json(
+          { error: "Nuk ka vende të lira." },
+          { status: 409 },
+        );
       }
       const [rows] = await sql.transaction([
         sql`
@@ -87,6 +116,11 @@ export async function POST(
             WHERE udhetimi_id = ${id}
               AND udhetari_id = ${body.udhetariId}
               AND status = 'pending'
+              AND EXISTS (
+                SELECT 1
+                FROM udhetimet
+                WHERE id = ${id} AND shofer_id = ${profile.id}
+              )
             FOR UPDATE
           ),
           trip_update AS (
@@ -126,7 +160,9 @@ export async function POST(
 
     if (body.veprimi === "anulo") {
       const targetUserId = profile.roli === "udhetar" ? profile.id : body.udhetariId;
-      if (!targetUserId) return Response.json({ error: "Zgjidh kërkesën që do të anulosh." }, { status: 400 });
+      if (!targetUserId || !/^\d+$/.test(targetUserId)) {
+        return Response.json({ error: "ID-ja e kërkesës është e pavlefshme." }, { status: 400 });
+      }
       const current = await lexoKerkesen(id, targetUserId);
       if (!current) {
         return Response.json({ error: "Nuk ka kërkesë për të anuluar." }, { status: 404 });
@@ -144,17 +180,33 @@ export async function POST(
         }
       }
       const updated = await sql`
-        UPDATE kerkesa_udhetimi
-        SET status = 'cancelled', perditesuar_ne = NOW()
-        WHERE udhetimi_id = ${id}
-          AND udhetari_id = ${targetUserId}
-          AND status IN ('pending', 'accepted')
-        RETURNING status
+        WITH old_request AS (
+          SELECT udhetimi_id, udhetari_id, status
+          FROM kerkesa_udhetimi
+          WHERE udhetimi_id = ${id}
+            AND udhetari_id = ${targetUserId}
+            AND status IN ('pending', 'accepted')
+          FOR UPDATE
+        ),
+        cancelled_request AS (
+          UPDATE kerkesa_udhetimi
+          SET status = 'cancelled', perditesuar_ne = NOW()
+          FROM old_request o
+          WHERE kerkesa_udhetimi.udhetimi_id = o.udhetimi_id
+            AND kerkesa_udhetimi.udhetari_id = o.udhetari_id
+          RETURNING kerkesa_udhetimi.udhetimi_id, o.status AS old_status
+        ),
+        restored_seat AS (
+          UPDATE udhetimet u
+          SET vende = u.vende + 1
+          FROM cancelled_request c
+          WHERE u.id = c.udhetimi_id
+            AND c.old_status = 'accepted'
+          RETURNING u.id
+        )
+        SELECT udhetimi_id FROM cancelled_request
       `;
       if (updated.length === 0) return Response.json({ error: "Kërkesa nuk mund të anulohet." }, { status: 409 });
-      if (current.status === "accepted") {
-        await sql`UPDATE udhetimet SET vende = vende + 1 WHERE id = ${id}`;
-      }
       return Response.json({ ok: true });
     }
 

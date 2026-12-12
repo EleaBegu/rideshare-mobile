@@ -1,8 +1,14 @@
-> Why do I have a folder named ".expo" in my project?
-The ".expo" folder is created when an Expo project is started using "expo start" command.
-> What do the files contain?
-- "devices.json": contains information about devices that have recently opened this project. This is used to populate the "Development sessions" list in your development builds.
-- "settings.json": contains the server configuration that is used to serve the application manifest.
-> Should I commit the ".expo" folder?
-No, you should not share the ".expo" folder. It does not contain any information that is relevant for other developers working on the project, it is specific to your machine.
-Upon project creation, the ".expo" folder is already added to your ".gitignore" file.
+# RideShare
+
+Aplikacion web/mobil (Next.js 14, TypeScript) i lidhur me databazën serverless Neon, me të dhëna fiktive për demonstrim dhe ushtrime.
+
+## Variablat e mjedisit
+Mos publikoni sekrete, çelësa API apo `DATABASE_URL` në repository.
+- Vendosni variablat e nevojshme të mjedisit (p.sh. `DATABASE_URL` dhe çfarëdolloj çelësi/sekreti tjetër që kërkon projekti) në skedarin lokal `.env.local` (i cili injorohet nga Git) dhe në **Environment Variables** kur publikoni në Vercel.
+
+## Nisja lokale
+Nga dosja e projektit (`aplikacioni`):
+
+```bash
+npm install
+npm run dev

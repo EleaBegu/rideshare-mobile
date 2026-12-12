@@ -40,3 +40,7 @@
 
 - **Lidhja e Issue-t, pasi ta hapësh:** [vendos linkun e Issue-t]
 - **Çfarë korrigjova, nëse kërkoi korrigjim kontrolli:** [përditëso nëse kërkohet korrigjim]
+
+
+
+

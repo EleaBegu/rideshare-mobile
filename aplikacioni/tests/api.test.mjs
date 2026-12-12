@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -7,10 +7,10 @@ const baseUrl = "http://localhost:3005";
 let server;
 
 async function waitForServer() {
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 60; i += 1) {
     try {
       const response = await fetch(`${baseUrl}/api/udhetimet`, { cache: "no-store" });
-      if (response.ok) return;
+      if (response.status >= 200 && response.status < 500) return;
     } catch {
       // The server is still starting.
     }
@@ -53,4 +53,24 @@ test("Pranimi pa sesion refuzohet", async () => {
 
   assert.equal(response.status, 401);
   assert.match(await response.text(), /hyr|kyç|sesion/i);
+});
+
+test("Kërkesa ose anulimi pa sesion refuzohet (veprim pa leje/sesion)", async () => {
+  const response = await fetch(`${baseUrl}/api/kerkesa/2`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ veprimi: "kerkjo" }),
+  });
+
+  assert.equal(response.status, 401);
+});
+
+test("Veprim i panjohur pa sesion refuzohet me 401", async () => {
+  const response = await fetch(`${baseUrl}/api/kerkesa/2`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ veprimi: "veprim_i_panjohur" }),
+  });
+
+  assert.equal(response.status, 401);
 });

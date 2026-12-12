@@ -1,0 +1,112 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: #111827;
+  background: #f8fafc;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+main {
+  width: min(100% - 32px, 720px);
+  margin: 24px auto;
+}
+
+h1,
+h2,
+h3,
+p {
+  overflow-wrap: anywhere;
+}
+
+button,
+input,
+.action {
+  min-height: 44px;
+  font: inherit;
+}
+
+button,
+.action,
+input[type="submit"] {
+  cursor: pointer;
+}
+
+button,
+input {
+  border-radius: 6px;
+}
+
+button,
+.action {
+  padding: 10px 16px;
+}
+
+input {
+  width: min(100%, 360px);
+  padding: 10px 12px;
+  border: 1px solid #94a3b8;
+  background: #ffffff;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible,
+.action:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+button:disabled,
+button[aria-busy="true"] {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.status-slot {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+
+.status-slot p {
+  margin: 4px 0;
+}
+
+.trip-list {
+  display: grid;
+  gap: 12px;
+}
+
+.trip-meta {
+  min-height: 84px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+@media (max-width: 420px) {
+  main {
+    width: calc(100% - 24px);
+    margin: 16px auto;
+  }
+
+  button,
+  .action {
+    width: 100%;
+  }
+}

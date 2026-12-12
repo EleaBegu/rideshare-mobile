@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "RideShare",
+    "slug": "rideshare",
+    "version": "1.0.0",
+    "plugins": [
+      "expo-router"
+    ]
+  }
+}
+
+
+

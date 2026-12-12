@@ -24,12 +24,10 @@ export async function GET(
       lexoKerkesen(id, profile.id),
       lexoKerkesat(id),
     ]);
-    return Response.json({
-      profile,
-      udhetim,
-      kerkesa,
-      kerkesaLista,
-    }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(
+      { profile, udhetim, kerkesa, kerkesaLista },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch {
     return Response.json({ error: "Dështoi leximi nga serveri." }, { status: 503 });
   }
@@ -47,12 +45,15 @@ export async function POST(
   try {
     const profile = await profiliIm();
     if (!profile) return Response.json({ error: "hyr" }, { status: 401 });
+
     const udhetim = await gjejUdhetimin(id);
     if (!udhetim) return Response.json({ error: "Nuk u gjet udhëtimi." }, { status: 404 });
+
     let body: {
       veprimi?: "kerkjo" | "prano" | "anulo";
       udhetariId?: string;
     } | null;
+
     try {
       body = await request.json();
     } catch {
@@ -63,8 +64,12 @@ export async function POST(
     }
 
     if (body.veprimi === "kerkjo") {
-      if (profile.roli !== "udhetar") return Response.json({ error: "Vetëm udhëtari mund të kërkojë vend." }, { status: 403 });
-      if (udhetim.vende <= 0) return Response.json({ error: "Nuk ka vende të lira." }, { status: 409 });
+      if (profile.roli !== "udhetar") {
+        return Response.json({ error: "Vetëm udhëtari mund të kërkojë vend." }, { status: 403 });
+      }
+      if (udhetim.vende <= 0) {
+        return Response.json({ error: "Nuk ka vende të lira." }, { status: 409 });
+      }
       const rows = await sql`
         INSERT INTO kerkesa_udhetimi (udhetimi_id, udhetari_id, status)
         SELECT ${id}, ${profile.id}, 'pending'
@@ -85,16 +90,17 @@ export async function POST(
     }
 
     if (body.veprimi === "prano") {
-      if (profile.roli !== "shofer") return Response.json({ error: "Vetëm shoferi mund të pranojë." }, { status: 403 });
+      if (profile.roli !== "shofer") {
+        return Response.json({ error: "Vetëm shoferi mund të pranojë." }, { status: 403 });
+      }
       if (!body.udhetariId || !/^\d+$/.test(body.udhetariId)) {
         return Response.json({ error: "ID-ja e kërkesës është e pavlefshme." }, { status: 400 });
       }
-      const owner = await sql`
-        SELECT shofer_id FROM udhetimet WHERE id = ${id}
-      `;
-      if (!owner[0] || owner[0].shofer_id !== profile.id) {
+      // Kontrollo pronësinë nga udhëtimi i lexuar tashmë (pa pyetje shtesë në DB)
+      if (udhetim.shoferId !== profile.id) {
         return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
       }
+
       const currentRequest = await lexoKerkesen(id, body.udhetariId);
       if (currentRequest?.status === "accepted") {
         return Response.json(
@@ -103,11 +109,9 @@ export async function POST(
         );
       }
       if (udhetim.vende <= 0) {
-        return Response.json(
-          { error: "Nuk ka vende të lira." },
-          { status: 409 },
-        );
+        return Response.json({ error: "Nuk ka vende të lira." }, { status: 409 });
       }
+
       const [rows] = await sql.transaction([
         sql`
           WITH pending_request AS MATERIALIZED (
@@ -154,7 +158,10 @@ export async function POST(
           ON CONFLICT (kerkesa_id, lloji) DO NOTHING
         `,
       ]);
-      if (rows.length === 0) return Response.json({ error: "Nuk kishte kërkesë ose nuk ka vende." }, { status: 409 });
+
+      if (rows.length === 0) {
+        return Response.json({ error: "Nuk kishte kërkesë ose nuk ka vende." }, { status: 409 });
+      }
       return Response.json({ ok: true });
     }
 
@@ -163,22 +170,21 @@ export async function POST(
       if (!targetUserId || !/^\d+$/.test(targetUserId)) {
         return Response.json({ error: "ID-ja e kërkesës është e pavlefshme." }, { status: 400 });
       }
+      if (profile.roli !== "udhetar" && profile.roli !== "shofer") {
+        return Response.json({ error: "Nuk ke leje." }, { status: 403 });
+      }
+      if (profile.roli === "shofer" && udhetim.shoferId !== profile.id) {
+        return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
+      }
+
       const current = await lexoKerkesen(id, targetUserId);
       if (!current) {
         return Response.json({ error: "Nuk ka kërkesë për të anuluar." }, { status: 404 });
       }
-      if (profile.roli !== "udhetar" && profile.roli !== "shofer") {
-        return Response.json({ error: "Nuk ke leje." }, { status: 403 });
-      }
       if (profile.roli === "udhetar" && current.udhetariId !== profile.id) {
         return Response.json({ error: "Mund të anulosh vetëm kërkesën tënde." }, { status: 403 });
       }
-      if (profile.roli === "shofer") {
-        const owner = await sql`SELECT shofer_id FROM udhetimet WHERE id = ${id}`;
-        if (!owner[0] || owner[0].shofer_id !== profile.id) {
-          return Response.json({ error: "Nuk je pronari i këtij udhëtimi." }, { status: 403 });
-        }
-      }
+
       const updated = await sql`
         WITH old_request AS (
           SELECT udhetimi_id, udhetari_id, status
@@ -206,7 +212,10 @@ export async function POST(
         )
         SELECT udhetimi_id FROM cancelled_request
       `;
-      if (updated.length === 0) return Response.json({ error: "Kërkesa nuk mund të anulohet." }, { status: 409 });
+
+      if (updated.length === 0) {
+        return Response.json({ error: "Kërkesa nuk mund të anulohet." }, { status: 409 });
+      }
       return Response.json({ ok: true });
     }
 
